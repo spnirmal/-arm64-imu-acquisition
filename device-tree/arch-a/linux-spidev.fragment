@@ -1,0 +1,4 @@
+# Linux kernel configuration fragment for Arch A (Userspace spidev via SPI0)
+CONFIG_SPI=y
+CONFIG_SPI_BCM2835=y
+CONFIG_SPI_SPIDEV=y

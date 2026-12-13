@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <fcntl.h>
 #include <getopt.h>
 #include <signal.h>
@@ -30,6 +31,11 @@ static void sig_handler(int sig) {
   g_running = 0;
 }
 
+static inline int64_t timespec_diff_ns(const struct timespec &a, const struct timespec &b) {
+  return ((int64_t)a.tv_sec - (int64_t)b.tv_sec) * 1000000000LL +
+         ((int64_t)a.tv_nsec - (int64_t)b.tv_nsec);
+}
+
 static bool dump_to_csv(const char *filepath, const std::vector<SampleRecord> &samples, size_t count) {
   printf("Dumping %zu samples to %s...\n", count, filepath);
   FILE *fp = fopen(filepath, "w");
@@ -42,29 +48,42 @@ static bool dump_to_csv(const char *filepath, const std::vector<SampleRecord> &s
   char io_buffer[65536];
   setvbuf(fp, io_buffer, _IOFBF, sizeof(io_buffer));
 
-  // CSV Header matching Arch-A schema
-  fprintf(fp, "sample_index,irq_sec,irq_nsec,post_read_sec,post_read_nsec,latency_ns,ax_g,ay_g,az_g\n");
+  // Unified CSV Header across Arch-A, Arch-B, and Arch-C
+  fprintf(fp, "sample_index,kernel_seq,irq_sec,irq_nsec,post_read_sec,post_read_nsec,irq_delta_ns,latency_ns,ring_depth,dropped_frames,ax_g,ay_g,az_g\n");
 
   int64_t min_lat = -1;
   int64_t max_lat = -1;
   double sum_lat = 0.0;
+  int64_t min_delta = -1;
+  int64_t max_delta = -1;
+  size_t period_gaps = 0;
+
+  std::vector<int64_t> latencies;
+  latencies.reserve(count);
 
   for (size_t i = 0; i < count; ++i) {
     const SampleRecord &s = samples[i];
-    int64_t diff_sec = (int64_t)s.post_read_ts.tv_sec - (int64_t)s.irq_ts.tv_sec;
-    int64_t diff_nsec = (int64_t)s.post_read_ts.tv_nsec - (int64_t)s.irq_ts.tv_nsec;
-    int64_t latency_ns = diff_sec * 1000000000LL + diff_nsec;
+    int64_t latency_ns = timespec_diff_ns(s.post_read_ts, s.irq_ts);
+    int64_t irq_delta_ns = (i == 0) ? 0 : timespec_diff_ns(s.irq_ts, samples[i - 1].irq_ts);
 
     if (min_lat < 0 || latency_ns < min_lat) min_lat = latency_ns;
     if (max_lat < 0 || latency_ns > max_lat) max_lat = latency_ns;
     sum_lat += (double)latency_ns;
+    latencies.push_back(latency_ns);
 
-    fprintf(fp, "%lu,%ld,%ld,%ld,%ld,%lld,%.4f,%.4f,%.4f\n",
+    if (i > 0) {
+      if (min_delta < 0 || irq_delta_ns < min_delta) min_delta = irq_delta_ns;
+      if (max_delta < 0 || irq_delta_ns > max_delta) max_delta = irq_delta_ns;
+      if (irq_delta_ns > 1500000LL) period_gaps++;
+    }
+
+    fprintf(fp, "%lu,-1,%ld,%ld,%ld,%ld,%lld,%lld,-1,-1,%.4f,%.4f,%.4f\n",
             (unsigned long)s.sample_index,
             (long)s.irq_ts.tv_sec,
             (long)s.irq_ts.tv_nsec,
             (long)s.post_read_ts.tv_sec,
             (long)s.post_read_ts.tv_nsec,
+            (long long)irq_delta_ns,
             (long long)latency_ns,
             s.ax,
             s.ay,
@@ -75,10 +94,20 @@ static bool dump_to_csv(const char *filepath, const std::vector<SampleRecord> &s
   printf("Successfully dumped %zu samples to %s\n", count, filepath);
 
   if (count > 0) {
+    std::sort(latencies.begin(), latencies.end());
+    int64_t p99_lat = latencies[(size_t)((count - 1) * 0.99)];
+
     printf("Latency Statistics (Kernel IIO IRQ -> Post-Read Transfer):\n");
     printf("  Min Latency : %.2f us\n", (double)min_lat / 1000.0);
-    printf("  Max Latency : %.2f us\n", (double)max_lat / 1000.0);
     printf("  Mean Latency: %.2f us\n", (sum_lat / (double)count) / 1000.0);
+    printf("  P99 Latency : %.2f us\n", (double)p99_lat / 1000.0);
+    printf("  Max Latency : %.2f us\n", (double)max_lat / 1000.0);
+    if (count > 1) {
+      printf("Sampling Period Statistics (IRQ Delta):\n");
+      printf("  Min / Max Delta   : %.3f ms / %.3f ms\n",
+             (double)min_delta / 1000000.0, (double)max_delta / 1000000.0);
+      printf("  Gaps (>1.5 ms)    : %zu\n", period_gaps);
+    }
   }
 
   return true;

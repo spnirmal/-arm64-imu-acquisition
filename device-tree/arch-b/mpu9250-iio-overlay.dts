@@ -24,7 +24,7 @@
             mpu6500: mpu6500@0 {
                 compatible = "invensense,mpu6500";
                 reg = <0>;
-                spi-max-frequency = <1000000>;
+                spi-max-frequency = <4000000>;
 
                 interrupt-parent = <&gpio>;
                 interrupts = <17 1>; /* GPIO 17, 1 = IRQ_TYPE_EDGE_RISING */

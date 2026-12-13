@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <errno.h>
 #include <fcntl.h>
 #include <getopt.h>
@@ -39,9 +40,12 @@ struct __attribute__((aligned(64))) imu_ring_page {
 
 struct SampleRecord {
   uint64_t sample_index;
+  uint32_t seq_num;             // kernel IRQ sequence counter
   uint64_t hw_timestamp_ns;     // kernel top-half timestamp (ktime_get_ns)
   struct timespec post_read_ts; // clock_gettime(CLOCK_MONOTONIC) in userspace
   int64_t latency_ns;           // post_read_ns - hw_timestamp_ns
+  uint64_t ring_depth;          // buffered slots observed before read
+  uint64_t dropped_frames;      // cumulative kernel dropped_frames snapshot
   float ax;
   float ay;
   float az;
@@ -69,29 +73,53 @@ static bool dump_to_csv(const char *filepath, const std::vector<SampleRecord> &s
   char io_buffer[65536];
   setvbuf(fp, io_buffer, _IOFBF, sizeof(io_buffer));
 
-  // CSV Header matching Arch-A and Arch-B schema
-  fprintf(fp, "sample_index,irq_sec,irq_nsec,post_read_sec,post_read_nsec,latency_ns,ax_g,ay_g,az_g\n");
+  // Unified CSV Header across Arch-A, Arch-B, and Arch-C
+  fprintf(fp, "sample_index,kernel_seq,irq_sec,irq_nsec,post_read_sec,post_read_nsec,irq_delta_ns,latency_ns,ring_depth,dropped_frames,ax_g,ay_g,az_g\n");
 
   int64_t min_lat = -1;
   int64_t max_lat = -1;
   double sum_lat = 0.0;
+  int64_t min_delta = -1;
+  int64_t max_delta = -1;
+  size_t period_gaps = 0;
+  size_t seq_gap_events = 0;
+  uint64_t total_seq_missed = 0;
+
+  std::vector<int64_t> latencies;
+  latencies.reserve(count);
 
   for (size_t i = 0; i < count; ++i) {
     const SampleRecord &s = samples[i];
     uint64_t irq_sec = s.hw_timestamp_ns / 1000000000ULL;
     uint64_t irq_nsec = s.hw_timestamp_ns % 1000000000ULL;
+    int64_t irq_delta_ns = (i == 0) ? 0 : (int64_t)(s.hw_timestamp_ns - samples[i - 1].hw_timestamp_ns);
 
     if (min_lat < 0 || s.latency_ns < min_lat) min_lat = s.latency_ns;
     if (max_lat < 0 || s.latency_ns > max_lat) max_lat = s.latency_ns;
     sum_lat += (double)s.latency_ns;
+    latencies.push_back(s.latency_ns);
 
-    fprintf(fp, "%lu,%lu,%lu,%ld,%ld,%lld,%.4f,%.4f,%.4f\n",
+    if (i > 0) {
+      if (min_delta < 0 || irq_delta_ns < min_delta) min_delta = irq_delta_ns;
+      if (max_delta < 0 || irq_delta_ns > max_delta) max_delta = irq_delta_ns;
+      if (irq_delta_ns > 1500000LL) period_gaps++;
+      if (s.seq_num > samples[i - 1].seq_num + 1) {
+        seq_gap_events++;
+        total_seq_missed += (uint64_t)(s.seq_num - samples[i - 1].seq_num - 1);
+      }
+    }
+
+    fprintf(fp, "%lu,%u,%lu,%lu,%ld,%ld,%lld,%lld,%llu,%llu,%.4f,%.4f,%.4f\n",
             (unsigned long)s.sample_index,
+            s.seq_num,
             (unsigned long)irq_sec,
             (unsigned long)irq_nsec,
             (long)s.post_read_ts.tv_sec,
             (long)s.post_read_ts.tv_nsec,
+            (long long)irq_delta_ns,
             (long long)s.latency_ns,
+            (unsigned long long)s.ring_depth,
+            (unsigned long long)s.dropped_frames,
             s.ax,
             s.ay,
             s.az);
@@ -101,10 +129,23 @@ static bool dump_to_csv(const char *filepath, const std::vector<SampleRecord> &s
   printf("Successfully dumped %zu samples to %s\n", count, filepath);
 
   if (count > 0) {
+    std::sort(latencies.begin(), latencies.end());
+    int64_t p99_lat = latencies[(size_t)((count - 1) * 0.99)];
+
     printf("Latency Statistics (Kernel Hard IRQ -> Userspace Zero-Copy Consumer):\n");
     printf("  Min Latency : %.2f us\n", (double)min_lat / 1000.0);
-    printf("  Max Latency : %.2f us\n", (double)max_lat / 1000.0);
     printf("  Mean Latency: %.2f us\n", (sum_lat / (double)count) / 1000.0);
+    printf("  P99 Latency : %.2f us\n", (double)p99_lat / 1000.0);
+    printf("  Max Latency : %.2f us\n", (double)max_lat / 1000.0);
+    if (count > 1) {
+      printf("Sampling Period & Sequence Statistics:\n");
+      printf("  Min / Max Delta   : %.3f ms / %.3f ms\n",
+             (double)min_delta / 1000000.0, (double)max_delta / 1000000.0);
+      printf("  Gaps (>1.5 ms)    : %zu\n", period_gaps);
+      printf("  Seq Range         : %u -> %u\n", samples[0].seq_num, samples[count - 1].seq_num);
+      printf("  Seq Gap Events    : %zu (missed %llu frames)\n",
+             seq_gap_events, (unsigned long long)total_seq_missed);
+    }
   }
 
   return true;
@@ -202,9 +243,12 @@ int main(int argc, char *argv[]) {
 
       SampleRecord &rec = samples[sample_count];
       rec.sample_index = sample_count;
+      rec.seq_num = f->seq_num;
       rec.hw_timestamp_ns = f->hw_timestamp_ns;
       rec.post_read_ts = ts_user;
       rec.latency_ns = latency;
+      rec.ring_depth = head - tail;
+      rec.dropped_frames = __atomic_load_n(&ring->dropped_frames, __ATOMIC_RELAXED);
       rec.ax = (float)f->accel[0] * ACCEL_SCALE;
       rec.ay = (float)f->accel[1] * ACCEL_SCALE;
       rec.az = (float)f->accel[2] * ACCEL_SCALE;
