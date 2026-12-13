@@ -58,6 +58,10 @@ arm64-driver-comparison/
 │   ├── spi-userspace-acquisition/              # Arch A source (spidev + libgpiod) & ARCHITECTURE.md
 │   ├── iio-userspace-acquisition/              # Arch B benchmark reader (/dev/iio:device0)
 │   └── zerocopy-userspace-acquisition/         # Arch C imu_zerocopy.c module + mmap LDAR/STLR reader
+├── benchmarks/                                 # 100k-sample CSVs, PulseView captures & UART logs
+│   ├── arch-a/                                 # no-stress/ & stress/ (CSV, PulseView, CS_stuck_low.png)
+│   ├── arch-b/                                 # no-stress/ (3_spi_bursts.png) & stress/ (CSV, PulseView)
+│   └── arch-c/                                 # no-stress/ (CSV, PulseView, uart_capture.log) & stress/
 └── docs/
     ├── REPORT.md                               # Full architectural analysis, benchmarks & PulseView traces
     ├── REPORT.pdf                              # Self-contained PDF export of REPORT.md
