@@ -88,9 +88,10 @@ static irqreturn_t imu_thread_fn(int irq, void *dev_id) {
 
   dev->seq_counter++;
 
-  /* Drop incoming frame if ring is full (preserves single-writer tail invariant) */
+  /* Drop incoming frame if ring is full (preserves single-writer tail
+   * invariant) */
   if ((head - tail) >= RING_SLOTS) {
-    r->dropped_frames++;
+    WRITE_ONCE(r->dropped_frames, r->dropped_frames + 1);
     return IRQ_HANDLED;
   }
 
@@ -137,13 +138,13 @@ static const struct file_operations imu_fops = {
 };
 
 static int imu_write_reg(struct spi_device *spi, u8 reg, u8 val) {
-  u8 buf[2] = { (u8)(reg & 0x7F), val };
+  u8 buf[2] = {(u8)(reg & 0x7F), val};
   return spi_write(spi, buf, 2);
 }
 
 static int imu_read_reg(struct spi_device *spi, u8 reg, u8 *val) {
-  u8 tx[2] = { (u8)(reg | 0x80), 0x00 };
-  u8 rx[2] = { 0 };
+  u8 tx[2] = {(u8)(reg | 0x80), 0x00};
+  u8 rx[2] = {0};
   struct spi_transfer xfer = {
       .tx_buf = tx,
       .rx_buf = rx,

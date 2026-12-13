@@ -12,11 +12,10 @@
 #include <unistd.h>
 
 iio_device::iio_device(const std::string &preferred_name)
-    : dev_name(preferred_name), dev_fd(-1), dev_num(0), packet_size(16), scale_g(1.0f / 16384.0f) {}
+    : dev_name(preferred_name), dev_fd(-1), dev_num(0), packet_size(16),
+      scale_g(1.0f / 16384.0f) {}
 
-iio_device::~iio_device() {
-  close_device();
-}
+iio_device::~iio_device() { close_device(); }
 
 #include <errno.h>
 #include <utility>
@@ -27,30 +26,35 @@ int iio_device::write_sysfs_int(const std::string &path, int val) {
   snprintf(buf, sizeof(buf), "%d\n", val);
   int fd = open(path.c_str(), O_WRONLY);
   if (fd < 0) {
-    fprintf(stderr, "Error opening %s for write: %s (errno=%d)\n", path.c_str(), strerror(errno), errno);
+    fprintf(stderr, "Error opening %s for write: %s (errno=%d)\n", path.c_str(),
+            strerror(errno), errno);
     return -1;
   }
   ssize_t ret = write(fd, buf, strlen(buf));
   if (ret <= 0) {
-    fprintf(stderr, "Error writing '%s' to %s: %s (errno=%d)\n", buf, path.c_str(), strerror(errno), errno);
+    fprintf(stderr, "Error writing '%s' to %s: %s (errno=%d)\n", buf,
+            path.c_str(), strerror(errno), errno);
   }
   close(fd);
   return (ret > 0) ? 0 : -1;
 }
 
-int iio_device::write_sysfs_string(const std::string &path, const std::string &val) {
+int iio_device::write_sysfs_string(const std::string &path,
+                                   const std::string &val) {
   std::string to_write = val;
   if (to_write.empty() || to_write.back() != '\n') {
     to_write.push_back('\n');
   }
   int fd = open(path.c_str(), O_WRONLY);
   if (fd < 0) {
-    fprintf(stderr, "Error opening %s for write: %s (errno=%d)\n", path.c_str(), strerror(errno), errno);
+    fprintf(stderr, "Error opening %s for write: %s (errno=%d)\n", path.c_str(),
+            strerror(errno), errno);
     return -1;
   }
   ssize_t ret = write(fd, to_write.c_str(), to_write.length());
   if (ret <= 0) {
-    fprintf(stderr, "Error writing '%s' to %s: %s (errno=%d)\n", val.c_str(), path.c_str(), strerror(errno), errno);
+    fprintf(stderr, "Error writing '%s' to %s: %s (errno=%d)\n", val.c_str(),
+            path.c_str(), strerror(errno), errno);
   }
   close(fd);
   return (ret > 0) ? 0 : -1;
@@ -59,10 +63,12 @@ int iio_device::write_sysfs_string(const std::string &path, const std::string &v
 int iio_device::read_sysfs_string(const std::string &path, std::string &val) {
   char buf[128];
   int fd = open(path.c_str(), O_RDONLY);
-  if (fd < 0) return -1;
+  if (fd < 0)
+    return -1;
   ssize_t len = read(fd, buf, sizeof(buf) - 1);
   close(fd);
-  if (len <= 0) return -1;
+  if (len <= 0)
+    return -1;
   while (len > 0 && (buf[len - 1] == '\n' || buf[len - 1] == '\r')) {
     len--;
   }
@@ -74,10 +80,12 @@ int iio_device::read_sysfs_string(const std::string &path, std::string &val) {
 int iio_device::read_sysfs_float(const std::string &path, float &val) {
   char buf[64];
   int fd = open(path.c_str(), O_RDONLY);
-  if (fd < 0) return -1;
+  if (fd < 0)
+    return -1;
   ssize_t len = read(fd, buf, sizeof(buf) - 1);
   close(fd);
-  if (len <= 0) return -1;
+  if (len <= 0)
+    return -1;
   buf[len] = '\0';
   val = strtof(buf, nullptr);
   return 0;
@@ -87,7 +95,8 @@ bool iio_device::find_device() {
   const char *base = "/sys/bus/iio/devices";
   DIR *dir = opendir(base);
   if (!dir) {
-    fprintf(stderr, "Cannot open %s: %s (errno=%d)\n", base, strerror(errno), errno);
+    fprintf(stderr, "Cannot open %s: %s (errno=%d)\n", base, strerror(errno),
+            errno);
     fprintf(stderr, "Is IIO subsystem enabled in the kernel?\n");
     return false;
   }
@@ -113,8 +122,11 @@ bool iio_device::find_device() {
   if (all_devices.empty()) {
     fprintf(stderr, "No IIO devices found in %s.\n", base);
     fprintf(stderr, "The sensor driver has not probed. Please verify:\n");
-    fprintf(stderr, "  1. SPI master driver is loaded: run 'modprobe spi-bcm2835'\n");
-    fprintf(stderr, "  2. Check kernel log: run 'dmesg | grep -i -E \"spi|mpu|iio\"'\n");
+    fprintf(stderr,
+            "  1. SPI master driver is loaded: run 'modprobe spi-bcm2835'\n");
+    fprintf(
+        stderr,
+        "  2. Check kernel log: run 'dmesg | grep -i -E \"spi|mpu|iio\"'\n");
     return false;
   }
 
@@ -123,12 +135,14 @@ bool iio_device::find_device() {
     const std::string &node_name = d.first;
     const std::string &dev_label = d.second;
 
-    bool match = (!dev_name.empty() && dev_label.find(dev_name) != std::string::npos) ||
-                 (dev_label.find("mpu") != std::string::npos) ||
-                 (dev_label.find("spi0.0") != std::string::npos);
+    bool match =
+        (!dev_name.empty() && dev_label.find(dev_name) != std::string::npos) ||
+        (dev_label.find("mpu") != std::string::npos) ||
+        (dev_label.find("spi0.0") != std::string::npos);
 
     // Also check if scan_elements/in_accel_x_en exists
-    std::string test_path = std::string(base) + "/" + node_name + "/scan_elements/in_accel_x_en";
+    std::string test_path =
+        std::string(base) + "/" + node_name + "/scan_elements/in_accel_x_en";
     if (access(test_path.c_str(), F_OK) == 0) {
       match = true;
     }
@@ -137,8 +151,8 @@ bool iio_device::find_device() {
       sysfs_path = std::string(base) + "/" + node_name;
       dev_num = atoi(node_name.c_str() + 10);
       dev_node = "/dev/" + node_name;
-      printf("Found matching IIO device: %s ('%s') at %s\n",
-             node_name.c_str(), dev_label.c_str(), dev_node.c_str());
+      printf("Found matching IIO device: %s ('%s') at %s\n", node_name.c_str(),
+             dev_label.c_str(), dev_node.c_str());
       found = true;
       break;
     }
@@ -156,7 +170,8 @@ bool iio_device::find_device() {
   }
 
   if (!found) {
-    fprintf(stderr, "Found %zu IIO device(s), but none matched MPU sensor.\n", all_devices.size());
+    fprintf(stderr, "Found %zu IIO device(s), but none matched MPU sensor.\n",
+            all_devices.size());
     for (const auto &d : all_devices) {
       fprintf(stderr, "  - %s: name='%s'\n", d.first.c_str(), d.second.c_str());
     }
@@ -169,15 +184,18 @@ bool iio_device::find_device() {
 bool iio_device::configure_trigger() {
   // First, check if current_trigger is already set
   std::string current_trig;
-  if (read_sysfs_string(sysfs_path + "/trigger/current_trigger", current_trig) == 0 &&
+  if (read_sysfs_string(sysfs_path + "/trigger/current_trigger",
+                        current_trig) == 0 &&
       !current_trig.empty()) {
-    printf("IIO current_trigger is already active: '%s'\n", current_trig.c_str());
+    printf("IIO current_trigger is already active: '%s'\n",
+           current_trig.c_str());
     return true;
   }
 
   const char *base = "/sys/bus/iio/devices";
   DIR *dir = opendir(base);
-  if (!dir) return false;
+  if (!dir)
+    return false;
 
   struct dirent *ent;
   std::string trigger_name;
@@ -208,9 +226,12 @@ bool iio_device::configure_trigger() {
   }
 
   if (!trigger_name.empty()) {
-    printf("Binding trigger '%s' to %s/trigger/current_trigger\n", trigger_name.c_str(), sysfs_path.c_str());
-    if (write_sysfs_string(sysfs_path + "/trigger/current_trigger", trigger_name) != 0) {
-      fprintf(stderr, "Failed to bind trigger '%s' to %s/trigger/current_trigger\n",
+    printf("Binding trigger '%s' to %s/trigger/current_trigger\n",
+           trigger_name.c_str(), sysfs_path.c_str());
+    if (write_sysfs_string(sysfs_path + "/trigger/current_trigger",
+                           trigger_name) != 0) {
+      fprintf(stderr,
+              "Failed to bind trigger '%s' to %s/trigger/current_trigger\n",
               trigger_name.c_str(), sysfs_path.c_str());
       return false;
     }
@@ -222,8 +243,14 @@ bool iio_device::configure_trigger() {
 }
 
 bool iio_device::configure_channels() {
-  // Ensure buffer is disabled before modifying channels
+  // Ensure buffer is disabled before modifying channels and sampling rate
   write_sysfs_int(sysfs_path + "/buffer/enable", 0);
+
+  // Set sampling frequency to 1000 Hz to match Arch A and Arch C
+  if (write_sysfs_int(sysfs_path + "/sampling_frequency", 1000) != 0) {
+    fprintf(stderr, "Failed to set sampling_frequency to 1000 Hz\n");
+    return false;
+  }
 
   // Enable 3-axis accelerometer channels
   if (write_sysfs_int(sysfs_path + "/scan_elements/in_accel_x_en", 1) != 0) {
@@ -241,17 +268,20 @@ bool iio_device::configure_channels() {
     fprintf(stderr, "Failed to enable in_timestamp_en\n");
   }
 
-  // Set buffer length (e.g. 2048 entries)
-  if (write_sysfs_int(sysfs_path + "/buffer/length", 2048) != 0) {
+  // Set buffer length to 62 entries (kfifo rounds up to 64 power-of-two slots)
+  // to match Arch C's 62-slot ring buffer for fair overflow comparison
+  if (write_sysfs_int(sysfs_path + "/buffer/length", 62) != 0) {
     fprintf(stderr, "Failed to set buffer length\n");
   }
 
   // Attempt to read scale factor if available (m/s^2 per LSB)
   float raw_scale_m_s2 = 0.0f;
-  if (read_sysfs_float(sysfs_path + "/in_accel_scale", raw_scale_m_s2) == 0 && raw_scale_m_s2 > 0.0f) {
+  if (read_sysfs_float(sysfs_path + "/in_accel_scale", raw_scale_m_s2) == 0 &&
+      raw_scale_m_s2 > 0.0f) {
     // 1 g = 9.80665 m/s^2 -> scale in g = raw_scale / 9.80665
     scale_g = raw_scale_m_s2 / 9.80665f;
-    printf("Read sysfs accel scale: %.6f m/s^2 (%.6f g/LSB)\n", raw_scale_m_s2, scale_g);
+    printf("Read sysfs accel scale: %.6f m/s^2 (%.6f g/LSB)\n", raw_scale_m_s2,
+           scale_g);
   } else {
     // Default ±2g sensitivity is 16384 LSB/g
     scale_g = 1.0f / 16384.0f;
@@ -264,7 +294,8 @@ bool iio_device::configure_channels() {
 bool iio_device::enable_buffer(bool enable) {
   int ret = write_sysfs_int(sysfs_path + "/buffer/enable", enable ? 1 : 0);
   if (ret != 0) {
-    fprintf(stderr, "write_sysfs_int %s/buffer/enable %d failed: %s (errno=%d)\n",
+    fprintf(stderr,
+            "write_sysfs_int %s/buffer/enable %d failed: %s (errno=%d)\n",
             sysfs_path.c_str(), enable ? 1 : 0, strerror(errno), errno);
     return false;
   }
@@ -278,10 +309,14 @@ bool iio_device::init() {
   }
 
   configure_trigger();
-  configure_channels();
+  if (!configure_channels()) {
+    fprintf(stderr, "Failed to configure IIO channels / sampling rate\n");
+    return false;
+  }
 
   if (!enable_buffer(true)) {
-    fprintf(stderr, "Failed to enable IIO buffer at %s/buffer/enable\n", sysfs_path.c_str());
+    fprintf(stderr, "Failed to enable IIO buffer at %s/buffer/enable\n",
+            sysfs_path.c_str());
     return false;
   }
 
@@ -292,7 +327,8 @@ bool iio_device::init() {
     return false;
   }
 
-  printf("IIO triggered buffer enabled successfully. Streaming from %s\n", dev_node.c_str());
+  printf("IIO triggered buffer enabled successfully. Streaming from %s\n",
+         dev_node.c_str());
   return true;
 }
 
@@ -307,9 +343,10 @@ void iio_device::close_device() {
 }
 
 bool iio_device::read_sample(IioSample &sample, int timeout_ms) {
-  if (dev_fd < 0) return false;
+  if (dev_fd < 0)
+    return false;
 
-  struct pollfd pfd = { dev_fd, POLLIN, 0 };
+  struct pollfd pfd = {dev_fd, POLLIN, 0};
   int poll_ret = poll(&pfd, 1, timeout_ms);
   if (poll_ret <= 0) {
     return false;
@@ -332,9 +369,12 @@ bool iio_device::read_sample(IioSample &sample, int timeout_ms) {
     return false;
   }
 
-  int16_t raw_x = (int16_t)(((uint16_t)raw_packet[0] << 8) | (uint16_t)raw_packet[1]);
-  int16_t raw_y = (int16_t)(((uint16_t)raw_packet[2] << 8) | (uint16_t)raw_packet[3]);
-  int16_t raw_z = (int16_t)(((uint16_t)raw_packet[4] << 8) | (uint16_t)raw_packet[5]);
+  int16_t raw_x =
+      (int16_t)(((uint16_t)raw_packet[0] << 8) | (uint16_t)raw_packet[1]);
+  int16_t raw_y =
+      (int16_t)(((uint16_t)raw_packet[2] << 8) | (uint16_t)raw_packet[3]);
+  int16_t raw_z =
+      (int16_t)(((uint16_t)raw_packet[4] << 8) | (uint16_t)raw_packet[5]);
 
   sample.ax = (float)raw_x * scale_g;
   sample.ay = (float)raw_y * scale_g;
