@@ -4,6 +4,8 @@ This is an embedded Linux BSP and kernel engineering study comparing three senso
 
 This project evaluates where userspace and standard kernel subsystem abstractions incur scheduling jitter, context-switch overhead, and memory copies—and implements a custom interrupt-driven, zero-copy `mmap()` ring-buffer driver using **ARMv8 `STLR`/`LDAR` memory barriers** and **64-byte L1 cache-line isolation** to eliminate `read()`/`ioctl()` data-copy syscalls and track overflows over a 62-slot ring buffer.
 
+> **Full Benchmark Report:** Read the complete architectural analysis, 100,000-sample benchmark tables, and PulseView logic analyzer traces in **[docs/REPORT.md](docs/REPORT.md)** or download the self-contained PDF at **[docs/REPORT.pdf](docs/REPORT.pdf)**.
+
 ---
 
 ## 1. Architectural Comparison Overview
@@ -57,5 +59,8 @@ arm64-driver-comparison/
 │   ├── iio-userspace-acquisition/              # Arch B benchmark reader (/dev/iio:device0)
 │   └── zerocopy-userspace-acquisition/         # Arch C imu_zerocopy.c module + mmap LDAR/STLR reader
 └── docs/
+    ├── REPORT.md                               # Full architectural analysis, benchmarks & PulseView traces
+    ├── REPORT.pdf                              # Self-contained PDF export of REPORT.md
+    ├── assets/                                 # Copied PulseView logic analyzer captures for docs
     └── buildroot_baseline.md                   # Buildroot commit, version & baseline defconfig notes
 ```
